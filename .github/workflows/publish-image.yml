@@ -1,0 +1,53 @@
+name: Build and publish image
+
+# On every push to master, build the production frontend and publish it to
+# GitHub's container registry. The production droplet checks for a new image
+# every two minutes and restarts the frontend when one appears.
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-image
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.prod
+          push: true
+          tags: |
+            ghcr.io/surgefm/v2land-frontend:latest
+            ghcr.io/surgefm/v2land-frontend:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Public values, baked into the browser bundle at build time.
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://api.langchao.org
+            NEXT_PUBLIC_SITE_URL=https://langchao.org
+            NEXT_PUBLIC_CDN_URL=https://cdn.surge.fm
+            NEXT_PUBLIC_GA_ID=G-QT2GB8RG2K
+            NEXT_PUBLIC_VAPID_PUBLIC_KEY=BHkdId2mFn--ET2PYc7HgC8wSUrVZh-ovgwxxLe2WjpEtrwfLbunoHESuSZ8sEObxsSXxvWCS1bLur4AThogfUg
+            NEXT_PUBLIC_APPLE_CLIENT_ID=org.langchao.web.auth-service
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
