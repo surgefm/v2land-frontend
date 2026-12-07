@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 
-import algoliasearch from 'algoliasearch/lite';
 import { AutoComplete, Input, Typography, Empty, Button } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import Link from 'next/link';
@@ -11,17 +10,15 @@ import { Tag as TagInterface, Event } from '@Interfaces';
 import { ClientActions } from '@Actions';
 import { ClientAvatar } from '@Components/Client';
 import { Tag } from '@Components/Tag';
+import { get } from '@Services/API/Http';
 
 type Results = {
   events?: Event[];
   tags?: TagInterface[];
 };
 
-const ALGOLIA_ID = process.env.NEXT_PUBLIC_ALGOLIA_ID;
-const ALGOLIA_KEY = process.env.NEXT_PUBLIC_ALGOLIA_KEY;
-const searchClient = ALGOLIA_ID && ALGOLIA_KEY ? algoliasearch(ALGOLIA_ID, ALGOLIA_KEY) : null;
-
 let timeout: number;
+let latestRequest = 0;
 export const HeaderSearchBox: React.FC = () => {
   const [input, setInput] = useState('');
   const inputRef = useRef(null);
@@ -43,23 +40,22 @@ export const HeaderSearchBox: React.FC = () => {
     };
   });
 
-  if (!searchClient) return <></>;
-
   const search = (query: string) => {
     clearTimeout(timeout);
 
-    const queries = ['events', 'tags'].map(index => ({
-      indexName: index,
-      query,
-      params: {
-        hitsPerPage: 5,
-      },
-    }));
-
     timeout = setTimeout(async () => {
-      const { results: rs } = await searchClient.search(queries);
-      const eventResults = ((rs[0] as any).hits as any) as Event[];
-      const tagResults = ((rs[1] as any).hits as any) as TagInterface[];
+      latestRequest += 1;
+      const requestId = latestRequest;
+      let rs: Results;
+      try {
+        rs = await get<Results>('/search/quick', { q: query, types: 'event,tag', limit: 5 });
+      } catch (err) {
+        return;
+      }
+      if (requestId !== latestRequest) return;
+
+      const eventResults = rs.events || [];
+      const tagResults = rs.tags || [];
 
       for (let i = 0; i < eventResults.length; i += 1) {
         dispatch(ClientActions.AddClient(eventResults[i].owner));
@@ -69,7 +65,7 @@ export const HeaderSearchBox: React.FC = () => {
         events: eventResults,
         tags: tagResults,
       });
-    }, 100);
+    }, 200);
   };
 
   const onChange = (e = '') => {

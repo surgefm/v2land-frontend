@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 
-import algoliasearch from 'algoliasearch/lite';
 import { Input, AutoComplete, Typography, Button, Divider, Modal } from 'antd';
 import {
   SearchOutlined,
@@ -19,11 +18,8 @@ import { get } from '@Services/API/Http';
 import { NewsForm } from '@Components/News';
 import { getActiveNewsroomId } from '@Selectors';
 
-const ALGOLIA_ID = process.env.NEXT_PUBLIC_ALGOLIA_ID;
-const ALGOLIA_KEY = process.env.NEXT_PUBLIC_ALGOLIA_KEY;
-const searchClient = ALGOLIA_ID && ALGOLIA_KEY ? algoliasearch(ALGOLIA_ID, ALGOLIA_KEY) : null;
-
 let searchTimer: number;
+let latestSearch = 0;
 
 const getNewsOption = (news: News) => ({
   value: news.id,
@@ -65,17 +61,24 @@ export const NewsroomPanelNewsSearchBox = ({
   const newsIds = newsIdList.map(id => Math.abs(id));
 
   const search = (text: string) => {
-    if (!searchClient) return;
     clearTimeout(searchTimer);
 
     searchTimer = setTimeout(async () => {
-      const { hits } = await searchClient.initIndex('news').search(text, {
-        hitsPerPage: 50,
-        filters: newsIds.map(id => `NOT objectID:${id}`).join(' AND '),
-      });
-
-      setResults((hits as any) as News[]);
-    });
+      latestSearch += 1;
+      const searchId = latestSearch;
+      try {
+        const { news } = await get<{ news?: News[] }>('/search/quick', {
+          q: text,
+          types: 'news',
+          limit: 50,
+          exclude: newsIds.join(','),
+        });
+        if (searchId !== latestSearch) return;
+        setResults(news || []);
+      } catch (err) {
+        // Keep the previous results if the search request fails.
+      }
+    }, 200);
   };
 
   const onChange = (text: string) => {
